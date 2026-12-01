@@ -77,7 +77,7 @@ resource "kubernetes_storage_class_v1" "gp3" {
   storage_provisioner    = "ebs.csi.aws.com"
   volume_binding_mode    = "WaitForFirstConsumer"
   allow_volume_expansion = true
-  reclaim_policy         = "Delete"
+  reclaim_policy         = local.reclaim_policy
   parameters = merge(
     {
       type      = "gp3"
@@ -99,7 +99,6 @@ resource "kubernetes_service_v1" "admin" {
     namespace = local.namespace
     annotations = merge(
       {
-        "service.beta.kubernetes.io/aws-load-balancer-type"            = "external"
         "service.beta.kubernetes.io/aws-load-balancer-nlb-target-type" = "ip"
         "service.beta.kubernetes.io/aws-load-balancer-scheme"          = var.admin_load_balancer
         "service.beta.kubernetes.io/aws-load-balancer-additional-resource-tags" = join(",", [
@@ -107,13 +106,18 @@ resource "kubernetes_service_v1" "admin" {
         ])
       },
       var.admin_certificate_arn == null ? {} : {
-        "service.beta.kubernetes.io/aws-load-balancer-ssl-cert"  = var.admin_certificate_arn
-        "service.beta.kubernetes.io/aws-load-balancer-ssl-ports" = "443"
+        "service.beta.kubernetes.io/aws-load-balancer-ssl-cert"               = var.admin_certificate_arn
+        "service.beta.kubernetes.io/aws-load-balancer-ssl-ports"              = "443"
+        "service.beta.kubernetes.io/aws-load-balancer-ssl-negotiation-policy" = "ELBSecurityPolicy-TLS13-1-2-2021-06"
       },
     )
   }
   spec {
-    type                        = "LoadBalancer"
+    type = "LoadBalancer"
+    # Set explicitly: the AWS Load Balancer Controller's webhook sets it on
+    # every new LoadBalancer Service, and the field forces replacement, so
+    # leaving it unset would replace the NLB on every apply.
+    load_balancer_class         = "service.k8s.aws/nlb"
     load_balancer_source_ranges = var.admin_allowed_cidrs
     selector = {
       "statefulset.kubernetes.io/pod-name" = local.writer_pod_0

@@ -35,6 +35,7 @@ mock_provider "random" {
 variables {
   cluster_name = "test"
   license_key  = "ARC-ENT-TEST"
+  arc_version  = "27.01.1"
 }
 
 run "s3_mode_values" {
@@ -87,7 +88,7 @@ run "s3_mode_values" {
     error_message = "s3 mode volume defaults"
   }
   assert {
-    condition     = yamldecode(output.chart_values).writer.persistence.storageClass == "metrics-gp3"
+    condition     = yamldecode(output.chart_values).writer.persistence.storageClass == "data-metrics-gp3"
     error_message = "every role must use the module's StorageClass"
   }
 }
@@ -127,6 +128,56 @@ run "governance_and_extra_env" {
     ])
     error_message = "governance_enabled and extra_env must reach every role"
   }
+}
+
+run "named_bucket_with_create_bucket" {
+  command = plan
+  variables {
+    storage_mode = "s3"
+    bucket_name  = "my-arc-bucket"
+  }
+  assert {
+    condition     = yamldecode(output.chart_values).storage.shared.bucket == "arc-test-bucket"
+    error_message = "a named bucket must plan (the bucket id comes from the mocked resource)"
+  }
+}
+
+run "reclaim_policy_by_mode" {
+  command = plan
+  variables {
+    storage_mode = "local"
+  }
+  assert {
+    condition     = kubernetes_storage_class_v1.gp3[0].reclaim_policy == "Retain"
+    error_message = "local mode must retain volumes: they hold the data"
+  }
+}
+
+run "readers_zero_refused" {
+  command = plan
+  variables {
+    storage_mode = "s3"
+    readers      = 0
+  }
+  expect_failures = [var.readers]
+}
+
+run "kubernetes_tag_refused" {
+  command = plan
+  variables {
+    storage_mode = "s3"
+    tags         = { "kubernetes.io/x" = "y" }
+  }
+  expect_failures = [var.tags]
+}
+
+run "license_key_and_secret_refused" {
+  command = plan
+  variables {
+    storage_mode        = "s3"
+    license_secret_name = "mine"
+  }
+  expect_failures = [terraform_data.preconditions]
 }
 
 run "two_writers_refused" {

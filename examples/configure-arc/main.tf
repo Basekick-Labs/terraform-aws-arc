@@ -1,12 +1,12 @@
-# Configure the Arc that ../infra deployed, with the basekick-labs/arc provider.
+# Configure the Arc that ../eks-complete deployed, with the basekick-labs/arc provider.
 #
-# In one terminal, from ../infra:
+# In one terminal, from ../eks-complete:
 #   $(terraform output -raw kubeconfig_command)
 #   $(terraform output -raw port_forward_command)
 #
 # In another, from here:
 #   export ARC_ENDPOINT=http://localhost:8000
-#   export ARC_TOKEN=$(terraform -chdir=../infra output -raw admin_token)
+#   export ARC_TOKEN=$(terraform -chdir=../eks-complete output -raw admin_token)
 #   terraform init && terraform apply
 #
 # The port-forward reaches exactly one pod (writer-0): the provider must talk

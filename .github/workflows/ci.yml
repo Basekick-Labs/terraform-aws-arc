@@ -31,7 +31,10 @@ jobs:
         run: ${{ matrix.cli }} fmt -check -recursive
       - name: validate (module and examples)
         run: |
-          for d in . examples/complete/infra examples/complete/config; do
+          dirs=". examples/eks-complete examples/configure-arc"
+          # The OpenTofu registry does not serve basekick-labs/arc yet.
+          if [ "${{ matrix.cli }}" = tofu ]; then dirs=". examples/eks-complete"; fi
+          for d in $dirs; do
             echo "== $d"
             ${{ matrix.cli }} -chdir=$d init -backend=false -input=false >/dev/null
             ${{ matrix.cli }} -chdir=$d validate

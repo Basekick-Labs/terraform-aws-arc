@@ -15,7 +15,10 @@ locals {
   token_secret   = "${var.release_name}-bootstrap-token"
   cluster_secret = "${var.release_name}-shared-secret"
 
-  storage_class = coalesce(var.storage_class, "${var.release_name}-gp3")
+  # StorageClasses are cluster-scoped: the name carries the namespace too.
+  storage_class  = coalesce(var.storage_class, "${var.namespace}-${var.release_name}-gp3")
+  reclaim_policy = coalesce(var.volume_reclaim_policy, local.s3 ? "Delete" : "Retain")
+  bucket_region  = !local.s3 ? null : coalesce(var.bucket_region, try(data.aws_s3_bucket.existing[0].region, null), data.aws_region.current.region)
 
   writer_volume_size    = coalesce(var.writer_volume_size, local.s3 ? "20Gi" : "100Gi")
   compactor_volume_size = coalesce(var.compactor_volume_size, local.s3 ? "50Gi" : local.writer_volume_size)
@@ -24,7 +27,7 @@ locals {
 
   common_tags = merge(var.tags, {
     "app.kubernetes.io/managed-by" = "terraform"
-    "basekick.net/arc-release"     = "${var.namespace}/${var.release_name}"
+    "basekick.net/arc-release"     = "${var.namespace}.${var.release_name}"
   })
 
   # Scheduling per role: never two pods of a role on one node, and prefer
@@ -82,7 +85,7 @@ locals {
     )
     serviceAccount = { create = false, name = local.service_account }
     # Rolls the pods when the IAM role changes, so they pick up new credentials.
-    podAnnotations = local.s3 ? { "basekick.net/iam-role" = aws_iam_role.arc[0].arn } : {}
+    podAnnotations = local.s3 ? { "basekick.net/iam-role" = "${var.iam_mode}:${aws_iam_role.arc[0].arn}" } : {}
     license        = { existingSecret = local.license_secret }
     auth           = { bootstrapToken = { existingSecret = local.token_secret } }
     cluster = {
@@ -98,7 +101,7 @@ locals {
           external    = true
           bucket      = local.bucket_name
           prefix      = var.bucket_prefix
-          region      = data.aws_region.current.region
+          region      = local.bucket_region
           # AWS S3 itself: HTTPS and virtual-hosted addressing. The chart's
           # defaults (useSSL=false, path style) are for SeaweedFS and MinIO,
           # and would send DuckDB's query reads over plain HTTP.
@@ -124,17 +127,16 @@ locals {
   }
 }
 
+# A warning, not an error: the agent can also run as a self-managed DaemonSet.
 check "pod_identity_agent" {
-  assert {
-    condition     = !local.s3 || var.iam_mode != "pod_identity" || try(data.aws_eks_addon.pod_identity[0].addon_name, "") == "eks-pod-identity-agent"
-    error_message = "iam_mode = \"pod_identity\" needs the eks-pod-identity-agent add-on on cluster ${var.cluster_name}; without it Arc's pods get no S3 credentials."
+  data "aws_eks_addon" "pod_identity" {
+    cluster_name = var.cluster_name
+    addon_name   = "eks-pod-identity-agent"
   }
-}
-
-data "aws_eks_addon" "pod_identity" {
-  count        = local.s3 && var.iam_mode == "pod_identity" ? 1 : 0
-  cluster_name = var.cluster_name
-  addon_name   = "eks-pod-identity-agent"
+  assert {
+    condition     = !local.s3 || var.iam_mode != "pod_identity" || data.aws_eks_addon.pod_identity.addon_version != null
+    error_message = "iam_mode = \"pod_identity\" needs the EKS Pod Identity agent on cluster ${var.cluster_name} (the eks-pod-identity-agent add-on was not found). Without it Arc's pods get no S3 credentials."
+  }
 }
 
 resource "terraform_data" "preconditions" {
@@ -142,6 +144,10 @@ resource "terraform_data" "preconditions" {
     precondition {
       condition     = var.license_key != null || var.license_secret_name != null
       error_message = "Set license_key, or license_secret_name for a Secret you manage."
+    }
+    precondition {
+      condition     = !(var.license_key != null && var.license_secret_name != null)
+      error_message = "Set license_key or license_secret_name, not both."
     }
     precondition {
       condition     = !local.s3 || var.create_bucket || var.bucket_name != null
@@ -182,7 +188,7 @@ resource "helm_release" "arc" {
     kubernetes_secret_v1.bootstrap_token,
     kubernetes_secret_v1.shared_secret,
     kubernetes_storage_class_v1.gp3,
-    aws_eks_pod_identity_association.arc,
+    time_sleep.pod_identity_propagation,
     aws_iam_role_policy.arc_s3,
   ]
 }

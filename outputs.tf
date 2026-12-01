@@ -70,6 +70,6 @@ output "storage_class" {
 }
 
 output "chart_values" {
-  description = "The values the module passes to the arc-enterprise chart (no secrets: those are referenced by Secret name). Useful for debugging and for helm template."
+  description = "The values the module passes to the arc-enterprise chart, before helm_values (no secrets: those are referenced by Secret name). Useful for debugging and for helm template."
   value       = yamlencode(local.values)
 }

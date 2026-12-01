@@ -82,9 +82,8 @@ variable "arc_image" {
 }
 
 variable "arc_version" {
-  description = "Arc image tag. Null uses the chart's appVersion. Arc 27.01.1 or later is required."
+  description = "Arc image tag: 27.01.1 or later. The chart's own default image (26.09.4) lacks features the module relies on."
   type        = string
-  default     = null
 }
 
 variable "helm_timeout" {
@@ -106,9 +105,14 @@ variable "telemetry_enabled" {
 }
 
 variable "tags" {
-  description = "Tags for the AWS resources the module creates (bucket, IAM role, EBS volumes, load balancer)."
+  description = "Tags for the AWS resources the module creates (bucket, IAM role, and, through the module's StorageClass and the admin load balancer, the EBS volumes and the NLB)."
   type        = map(string)
   default     = {}
+
+  validation {
+    condition     = alltrue([for k, v in var.tags : !startswith(k, "kubernetes.io") && !strcontains(k, ",") && !strcontains(v, ",") && !strcontains(k, "=") && !strcontains(v, "=")])
+    error_message = "tags keys must not start with kubernetes.io (the EBS CSI driver rejects them), and keys and values must not contain ',' or '='."
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -132,8 +136,8 @@ variable "readers" {
   default     = 2
 
   validation {
-    condition     = var.readers >= 0
-    error_message = "readers must be 0 or more."
+    condition     = var.readers >= 1
+    error_message = "readers must be 1 or more (the chart requires at least one reader)."
   }
 }
 
@@ -162,7 +166,7 @@ variable "tolerations" {
 }
 
 variable "spread_across_zones" {
-  description = "Prefer placing pods of a role in different availability zones (and require different nodes). Turn off only for single-zone development clusters."
+  description = "Prefer placing pods of a role in different availability zones. Pods of a role always need different nodes, whatever this is set to."
   type        = bool
   default     = true
 }
@@ -285,15 +289,42 @@ variable "admin_certificate_arn" {
 }
 
 variable "writer_service_type" {
-  description = "Kubernetes Service type for the writer (ingest) Service."
+  description = "Kubernetes Service type for the writer (ingest) Service: ClusterIP or NodePort. To expose it through a load balancer, put one you configure (TLS, source ranges) in front, or pass Service settings through helm_values."
   type        = string
   default     = "ClusterIP"
+
+  validation {
+    condition     = contains(["ClusterIP", "NodePort"], var.writer_service_type)
+    error_message = "writer_service_type must be ClusterIP or NodePort."
+  }
 }
 
 variable "reader_service_type" {
-  description = "Kubernetes Service type for the reader (query) Service."
+  description = "Kubernetes Service type for the reader (query) Service: ClusterIP or NodePort."
   type        = string
   default     = "ClusterIP"
+
+  validation {
+    condition     = contains(["ClusterIP", "NodePort"], var.reader_service_type)
+    error_message = "reader_service_type must be ClusterIP or NodePort."
+  }
+}
+
+variable "volume_reclaim_policy" {
+  description = "Reclaim policy of the module's StorageClass. Null picks Retain for storage_mode = \"local\" (the volumes hold the data, so destroying the module or its namespace must not delete it) and Delete for \"s3\" (the volumes hold only the write-ahead log and scratch space)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.volume_reclaim_policy == null || contains(["Retain", "Delete"], coalesce(var.volume_reclaim_policy, "x"))
+    error_message = "volume_reclaim_policy must be Retain or Delete."
+  }
+}
+
+variable "bucket_region" {
+  description = "Region of an existing bucket (create_bucket = false) when it is not the provider's region. Null reads it from the bucket."
+  type        = string
+  default     = null
 }
 
 variable "governance_enabled" {

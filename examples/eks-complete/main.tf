@@ -4,7 +4,12 @@
 #   terraform apply -var license_key=ARC-ENT-... [-var storage_mode=local]
 #
 # Then reach Arc with the port-forward command this prints, and configure it
-# from ../config with the basekick-labs/arc provider.
+# from ../configure-arc with the basekick-labs/arc provider.
+#
+# Tearing down: `terraform destroy` removes Arc, its namespace and the
+# cluster. With storage_mode = "local", Arc's volumes are kept (Retain) on
+# purpose; delete them by tag afterwards if you are done with the data:
+#   aws ec2 describe-volumes --filters Name=tag:basekick.net/arc-release,Values=arc.arc
 
 terraform {
   required_version = ">= 1.5"
@@ -236,7 +241,7 @@ provider "helm" {
 # ---------------------------------------------------------------------------
 
 module "arc" {
-  source = "../../.."
+  source = "../.."
 
   cluster_name      = module.eks.cluster_name
   storage_mode      = var.storage_mode

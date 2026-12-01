@@ -7,7 +7,7 @@ resource "random_id" "bucket" {
 
 resource "aws_s3_bucket" "this" {
   count         = local.s3 && var.create_bucket ? 1 : 0
-  bucket        = coalesce(var.bucket_name, "${var.cluster_name}-${var.release_name}-${random_id.bucket[0].hex}")
+  bucket        = var.bucket_name != null ? var.bucket_name : "${trimsuffix(substr(replace(lower("${var.cluster_name}-${var.release_name}"), "_", "-"), 0, 54), "-")}-${join("", random_id.bucket[*].hex)}"
   force_destroy = var.force_destroy_bucket
   tags          = local.common_tags
 }
@@ -83,6 +83,11 @@ resource "aws_s3_bucket_policy" "this" {
   bucket     = aws_s3_bucket.this[0].id
   policy     = data.aws_iam_policy_document.tls_only[0].json
   depends_on = [aws_s3_bucket_public_access_block.this]
+}
+
+data "aws_s3_bucket" "existing" {
+  count  = local.s3 && !var.create_bucket && var.bucket_region == null ? 1 : 0
+  bucket = var.bucket_name
 }
 
 # ---------------------------------------------------------------------------
@@ -188,4 +193,12 @@ resource "aws_eks_pod_identity_association" "arc" {
   service_account = local.service_account
   role_arn        = aws_iam_role.arc[0].arn
   tags            = local.common_tags
+}
+
+# Pod Identity associations are eventually consistent: a pod created inside
+# the window gets no credentials until it is re-created.
+resource "time_sleep" "pod_identity_propagation" {
+  count           = local.s3 && var.iam_mode == "pod_identity" ? 1 : 0
+  create_duration = "30s"
+  depends_on      = [aws_eks_pod_identity_association.arc]
 }
