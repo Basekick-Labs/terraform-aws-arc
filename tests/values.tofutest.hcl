@@ -13,17 +13,17 @@ mock_provider "aws" {
     defaults = { json = "{}" }
   }
   mock_resource "aws_iam_role" {
-    defaults        = { arn = "arn:aws:iam::123456789012:role/arc-test" }
+    defaults = { arn = "arn:aws:iam::123456789012:role/arc-test" }
   }
   mock_resource "aws_s3_bucket" {
-    defaults        = { id = "arc-test-bucket", arn = "arn:aws:s3:::arc-test-bucket" }
+    defaults = { id = "arc-test-bucket", arn = "arn:aws:s3:::arc-test-bucket" }
   }
 }
 mock_provider "kubernetes" {}
 mock_provider "helm" {}
 mock_provider "random" {
   mock_resource "random_id" {
-    defaults        = { hex = "abcd1234" }
+    defaults = { hex = "abcd1234" }
   }
 }
 
