@@ -32,8 +32,6 @@ jobs:
       - name: validate (module and examples)
         run: |
           dirs=". examples/eks-complete examples/configure-arc"
-          # The OpenTofu registry does not serve basekick-labs/arc yet.
-          if [ "${{ matrix.cli }}" = tofu ]; then dirs=". examples/eks-complete"; fi
           for d in $dirs; do
             echo "== $d"
             ${{ matrix.cli }} -chdir=$d init -backend=false -input=false >/dev/null
